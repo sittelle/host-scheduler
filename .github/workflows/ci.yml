@@ -36,8 +36,9 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           docker build --target web -t "$IMAGE:latest" -t "$IMAGE:${GITHUB_SHA}" .
-          docker build --target helper -t "$IMAGE:helper" -t "$IMAGE:helper-${GITHUB_SHA}" .
+          HELPER_IMAGE="${IMAGE}-helper"
+          docker build --target helper -t "$HELPER_IMAGE:latest" -t "$HELPER_IMAGE:${GITHUB_SHA}" .
           docker push "$IMAGE:latest"
           docker push "$IMAGE:${GITHUB_SHA}"
-          docker push "$IMAGE:helper"
-          docker push "$IMAGE:helper-${GITHUB_SHA}"
+          docker push "$HELPER_IMAGE:latest"
+          docker push "$HELPER_IMAGE:${GITHUB_SHA}"
