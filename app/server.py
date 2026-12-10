@@ -70,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/' and not csrf:
             return self.respond(200, LOGIN.replace(b'__LOGIN_TOKEN__', LOGIN_TOKEN.encode()), 'text/html; charset=utf-8')
         if not csrf:
-            return self.respond(401, b'{"error":"Anmeldung erforderlich"}')
+            return self.respond(401, b'{"error":"Sign-in required"}')
         if path == '/':
             return self.respond(200, INDEX.replace(b'__CSRF_TOKEN__', csrf.encode()), 'text/html; charset=utf-8')
         if path == '/api/schedule':
@@ -81,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = scheduler.helper_request({'action': 'status'})
                 return self.respond(200, json.dumps(result).encode())
             except (OSError, ValueError):
-                return self.respond(503, '{"error":"Power-Helfer nicht erreichbar"}'.encode())
+                return self.respond(503, '{"error":"Power helper unavailable"}'.encode())
         self.respond(404, b'Not found')
 
     def do_POST(self):
@@ -94,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get('Content-Length', '0'))
             if not 0 < length <= 16384:
-                raise ValueError('Ungültige Anfragegröße')
+                raise ValueError('Invalid request size')
             data = json.loads(self.rfile.read(length))
             if path == '/api/login':
                 password = data.get('password')
@@ -123,9 +123,9 @@ class Handler(BaseHTTPRequestHandler):
             result = communicate(payload)
             self.respond(400 if 'error' in result else 200, json.dumps(result).encode())
         except (ValueError, KeyError, TypeError, AttributeError):
-            self.respond(400, '{"error":"Ungültige Anfrage"}'.encode())
+            self.respond(400, '{"error":"Invalid request"}'.encode())
         except OSError:
-            self.respond(503, b'{"error":"Power-Helfer nicht erreichbar"}')
+            self.respond(503, b'{"error":"Power helper unavailable"}')
 
 
 if __name__ == '__main__':

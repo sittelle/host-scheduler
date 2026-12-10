@@ -35,11 +35,11 @@ def execute(request):
     if request == {'action': 'status'}:
         return diagnostic()
     if not isinstance(request, dict) or set(request) != {'action', 'wake'} or request['action'] != 'poweroff':
-        raise ValueError('Ungültige Aktion')
+        raise ValueError('Invalid action')
     wake = request['wake']
     if wake is not None:
         if type(wake) is not int or not int(time.time()) < wake <= int(time.time()) + MAX_WAKE_SECONDS:
-            raise ValueError('Ungültiger Aufwachzeitpunkt')
+            raise ValueError('Invalid wake-up time')
         subprocess.run(['/usr/sbin/rtcwake', '-d', '/dev/rtc0', '-m', 'no', '-t', str(wake)], check=True, timeout=30)
     subprocess.run(['/usr/bin/dbus-send', '--system', '--print-reply', '--dest=org.freedesktop.login1', '/org/freedesktop/login1', 'org.freedesktop.login1.Manager.PowerOff', 'boolean:false'], check=True, timeout=30)
     return {'ok': True}
@@ -56,11 +56,11 @@ def handle(conn):
                     break
                 data += chunk
             if len(data) > 1024 or not data.endswith(b'\n') or data.count(b'\n') != 1:
-                raise ValueError('Ungültige Anfrage')
+                raise ValueError('Invalid request')
             result = execute(json.loads(data))
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             print('Power request failed:', exc, flush=True)
-            result = {'error': 'Herunterfahren oder RTC-Programmierung fehlgeschlagen'}
+            result = {'error': 'Shutdown or RTC alarm configuration failed'}
         try:
             conn.sendall(json.dumps(result).encode() + b'\n')
         except OSError:
