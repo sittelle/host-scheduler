@@ -1,16 +1,16 @@
 # Host Scheduler
 
-Eine Weboberfläche für Linux-Hosts: sofortiges Herunterfahren, optionales RTC-Aufwachen und ein Wochenplan. Die Anwendung läuft in zwei Containern: Weboberfläche und Zeitplanung laufen unprivilegiert; ein isolierter Helfer programmiert das RTC-Gerät und fordert über systemd-logind ein geordnetes Herunterfahren an. Auf dem Host wird kein eigener Dienst installiert.
+A web interface for Linux hosts: shut down immediately, optionally wake using the RTC, and set a weekly schedule. The application runs in two containers: the web interface and scheduler run unprivileged, while an isolated helper sets the RTC device and asks systemd-logind to shut down the host cleanly. No additional service is installed on the host.
 
-## Voraussetzungen
+## Requirements
 
-- Linux-Host mit systemd-logind, Docker und Docker Compose, `/run/dbus/system_bus_socket` und einem geeigneten RTC-Gerät unter `/dev/rtc0`. Bei abweichendem Gerätepfad nur die linke Seite des `devices`-Mappings in `compose.yaml` anpassen; der Pfad im Helfer bleibt `/dev/rtc0`.
-- Für RTC-Wake: unterstütztes RTC-Gerät, aktiviertes Aufwachen im BIOS/UEFI und ein Host, der aus dem ausgeschalteten Zustand aufwachen kann. VMs und manche Hardware unterstützen dies nicht. Vor produktivem Einsatz mit physischem Zugang testen.
-- Keiner der Container benötigt den Host-PID-Namespace, den Docker-Socket oder `privileged`. Der Helfer enthält sein eigenes `rtcwake` und programmiert damit das durchgereichte RTC-Gerät.
+- A Linux host with systemd-logind, Docker and Docker Compose, `/run/dbus/system_bus_socket`, and a suitable RTC device at `/dev/rtc0`. If the host device uses another path, change only the left-hand side of the `devices` mapping in `compose.yaml`; the path inside the helper remains `/dev/rtc0`.
+- RTC wake-up requires a compatible RTC, wake-up enabled in the BIOS/UEFI, and a host capable of waking from the powered-off state. Virtual machines and some hardware do not support this. Test with physical access before relying on it.
+- Neither container requires the host PID namespace, the Docker socket, or `privileged` mode. The helper contains its own `rtcwake` and uses it to set the passed-through RTC device.
 
 ## Installation
 
-`compose.yaml` aus dem Repository beziehen. Im selben Verzeichnis eine private `.env` für Compose anlegen:
+Obtain `compose.yaml` from the repository. Create a private `.env` for Compose in the same directory:
 
 ```sh
 umask 077
@@ -18,30 +18,31 @@ printf 'SCHEDULER_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
 docker compose up -d
 ```
 
-Die Oberfläche ist unter `http://127.0.0.1:8080` über ein Passwortformular mit dem Passwort aus `.env` erreichbar. Es gibt keine Mindestlänge oder anderen Passwortvorgaben. Die Anmeldung bleibt bis zur Abmeldung, längstens 12 Stunden und nur bis zum Neustart des Webcontainers bestehen. Der Container bindet standardmäßig ausschließlich an localhost. Für Fernzugriff einen SSH-Tunnel oder einen sicher konfigurierten HTTPS-Reverse-Proxy mit zusätzlicher Zugriffskontrolle verwenden. Die Anmeldung über HTTP verschlüsselt Zugangsdaten nicht; die Oberfläche nicht ungeschützt ins Netzwerk oder Internet exponieren. Das Passwort ist für Docker-Administratoren sichtbar. Beim Betrieb hinter HTTPS kann `SCHEDULER_SECURE_COOKIE=true` für das Secure-Attribut des Sitzungscookies gesetzt werden.
+Open `http://127.0.0.1:8080` and sign in using the password in `.env`. There is no minimum length or other password policy. Sessions last until sign-out, for at most 12 hours, or until the web container restarts. The container binds only to localhost by default. For remote access, use an SSH tunnel or a securely configured HTTPS reverse proxy with additional access control. HTTP does not encrypt credentials; do not expose the interface unprotected to a network or the internet. Docker administrators can see the password. When using HTTPS, set `SCHEDULER_SECURE_COOKIE=true` to add the Secure attribute to the session cookie.
 
-**Sicherheitsgrenze:** Der Webcontainer läuft als Benutzer 10001 ohne Linux-Capabilities und hat keinen direkten Zugang zum Host-D-Bus oder RTC-Gerät. Über ein gemeinsames Docker-Volume erreicht er ausschließlich den Unix-Socket des Helfers. Dieser akzeptiert nur Herunterfahren mit einem optionalen, begrenzten RTC-Weckzeitpunkt; Zugang zum Socket erlaubt damit ausdrücklich die Steuerung des Energiezustands.
+**Security boundary:** The web container runs as user 10001 without Linux capabilities and has no direct access to the host D-Bus or RTC device. It reaches only the helper's Unix socket through a shared Docker volume. The helper accepts shutdown requests with an optional, bounded RTC wake-up time; access to its socket therefore grants control over the host's power state.
 
-Der Helfer läuft als root, ohne Netzwerk, und erhält `CAP_SYS_TIME`, `CAP_CHOWN`, das RTC-Gerät und den Host-System-D-Bus. Er kann bei einer eigenen Kompromittierung je nach Host-Konfiguration privilegierte D-Bus-Operationen und damit möglicherweise eine vollständige Host-Kompromittierung ermöglichen. `:ro` schützt nicht vor D-Bus-Nachrichten. Nur vertrauenswürdige Images einsetzen und Zugang zur Oberfläche und zu Docker strikt beschränken. Der Helfer hat das Daten-Volume zur Migration der Besitzrechte älterer Installationen eingebunden. Beide Images regelmäßig aktualisieren.
+The helper runs as root without network access and receives `CAP_SYS_TIME`, `CAP_CHOWN`, the RTC device and the host system D-Bus. If compromised, it may perform other privileged D-Bus operations depending on host configuration and could potentially compromise the host completely. A `:ro` socket mount does not prevent D-Bus messages. Use trusted images only and restrict access to the interface and Docker. The helper mounts the data volume to migrate ownership from earlier installations. Keep both images up to date.
 
-## Verhalten
+## Behaviour
 
-Die Oberfläche prüft über den Helfer, ob das RTC-Gerät lesbar ist und ob systemd-logind das Herunterfahren erlaubt. Die Prüfung setzt keinen Weckalarm und fährt den Host nicht herunter. Sie kann weder das tatsächliche Aufwachen aus dem ausgeschalteten Zustand noch BIOS-/UEFI-Einstellungen oder das spätere erfolgreiche Setzen eines Alarms garantieren. Wenn Docker den Helfer wegen eines fehlenden RTC-Geräts nicht starten kann, ist die Diagnose in der Oberfläche nicht erreichbar; dann `docker compose logs` und den Gerätepfad prüfen.
+The interface asks the helper whether the RTC device is readable and whether systemd-logind permits shutdown. This check neither sets an alarm nor shuts down the host. It cannot guarantee that the host will actually wake from the powered-off state, verify BIOS/UEFI settings, or guarantee that setting an alarm will succeed. If Docker cannot start the helper because the RTC device is missing, the interface cannot run the check; inspect `docker compose logs` and the device path instead.
 
-Der Wochenplan ist zunächst deaktiviert. Ein aktivierter Plan fährt den Host innerhalb etwa einer Minute herunter, wenn er sich außerhalb aller aktiven Zeitfenster befindet; auch direkt nach Start des Webcontainers. Das nächste aktive Zeitfenster wird als RTC-Weckzeit programmiert. Jedes Tagesfenster muss am selben Tag beginnen und enden; über Mitternacht reichende Fenster sind nicht unterstützt. Deaktivierte Tage bleiben aus. Uhrzeiten verwenden die ausgewählte IANA-Zeitzone, z. B. `Europe/Berlin`. Bei der Zeitumstellung übersprungene Startzeiten werden ausgelassen; doppelte Startzeiten verwenden das erste Vorkommen. Der Host muss nach dem Aufwachen regulär booten und Docker beide Container neu starten. Es gibt keine Garantie für das Aufwachen: RTC-Unterstützung und Stromversorgung sind erforderlich.
+The weekly schedule is disabled by default. When enabled, it shuts down the host within approximately one minute whenever the current time falls outside all active windows, including immediately after the web container starts. The next active window is set as the RTC wake-up time. Each day's window must begin and end on the same day; overnight windows are not supported. Unticked days are inactive. To set the same times for several days, tick the days, enter the shared start and end times, select **Apply to selected days**, then save the schedule. Times use the selected IANA time zone, for example `Europe/Berlin`. Start times skipped by the spring clock change are skipped; repeated times use the first occurrence. After waking, the host must boot normally and Docker must restart both containers. Wake-up is not guaranteed: compatible RTC support and power are required.
 
-Manuelles Herunterfahren mit 0 Minuten programmiert keinen neuen Alarm und löscht auch keinen zuvor gesetzten RTC-Alarm. Bei einem Fehler beim Setzen des Alarms fährt die Anwendung nicht herunter. Fehler sind mit `docker compose logs` sichtbar. Beim Upgrade von der ersten Version übernimmt der Helfer die Besitzrechte des bestehenden Daten-Volumes; der Zeitplan bleibt erhalten. Der Plan liegt im Docker-Volume `scheduler-data`. Vor Änderungen an Host- und BIOS-Einstellungen lokale Zugriffsmöglichkeiten sicherstellen.
+A manual shutdown with 0 minutes does not programme a new alarm or clear a previously set RTC alarm. If setting the alarm fails, the application does not shut down. Errors are visible with `docker compose logs`. When upgrading from the first version, the helper migrates ownership of the existing data volume and preserves the schedule. The schedule is stored in the `scheduler-data` Docker volume. Ensure local access is available before changing host or BIOS settings.
 
-## Entwicklung und CI
+## Development and CI
 
-Python 3.9+, Docker und Compose sind erforderlich; es gibt keine Python-Abhängigkeiten. Lokal prüfen:
+Python 3.9+, Node.js 20+, Docker and Docker Compose are required; there are no Python or Node.js package dependencies. Run locally:
 
 ```sh
 python3 -m unittest discover -s tests -v
+node --test tests/test_bulk.js
 python3 -m compileall -q app helper
 docker build --target web -t host-scheduler:local .
 docker build --target helper -t host-scheduler-helper:local .
 docker compose config -q
 ```
 
-Das Repository verwendet das Git-Objektformat SHA-256; CI setzt `GIT_DEFAULT_HASH=sha256` für den Checkout. GitHub Actions führt auf Pull Requests und auf `main` den Job `verify` mit Tests, Syntaxprüfung und Container-Build aus. Nach erfolgreicher Prüfung auf `main` veröffentlicht der `publish`-Job zwei Images: `ghcr.io/sittelle/host-scheduler` und `ghcr.io/sittelle/host-scheduler-helper`. Beide erhalten jeweils das Tag `latest` und ein Tag mit derselben Commit-SHA, damit zusammengehörige Versionen eindeutig erkennbar sind. Für reproduzierbare Installationen beide Images mit derselben Commit-SHA statt `latest` verwenden. Die Sichtbarkeit beider GHCR-Pakete lässt sich in den jeweiligen GitHub-Paketeinstellungen überprüfen und auf öffentlich setzen.
+This repository uses the SHA-256 Git object format; CI sets `GIT_DEFAULT_HASH=sha256` for checkout. On pull requests and pushes to `main`, GitHub Actions runs the `verify` job with tests, a syntax check and container builds. After a successful check on `main`, the `publish` job publishes two images: `ghcr.io/sittelle/host-scheduler` and `ghcr.io/sittelle/host-scheduler-helper`. Both receive a `latest` tag and a tag with the same commit SHA, identifying matching versions. For reproducible installations, use the same commit SHA on both images instead of `latest`. The visibility of each GHCR package can be checked and set to public in its GitHub package settings.
