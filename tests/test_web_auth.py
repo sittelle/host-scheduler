@@ -1,3 +1,4 @@
+import concurrent.futures
 import http.client
 import importlib.util
 import json
@@ -27,6 +28,10 @@ class AuthenticationTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join()
+
+    def setUp(self):
+        with web.login_lock:
+            web.login_failures.clear()
 
     def request(self, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
@@ -61,6 +66,29 @@ class AuthenticationTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/logout', '{}', {'Cookie': cookie})[0], 403)
         self.assertEqual(self.request('POST', '/api/logout', '{}', {'Cookie': cookie, 'X-CSRF-Token': csrf})[0], 200)
         self.assertEqual(self.request('GET', '/api/schedule', headers={'Cookie': cookie})[0], 401)
+
+    def test_parallel_failed_logins_are_limited_globally(self):
+        headers = {'X-CSRF-Token': web.LOGIN_TOKEN}
+        wrong = json.dumps({'password': 'wrong'})
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: self.request('POST', '/api/login', wrong, headers)[0], range(8)))
+        self.assertEqual(results.count(401), web.LOGIN_MAX_FAILURES)
+        self.assertEqual(results.count(429), 8 - web.LOGIN_MAX_FAILURES)
+        code, response_headers, _ = self.request('POST', '/api/login', json.dumps({'password': 'x'}), headers)
+        self.assertEqual(code, 429)
+        self.assertIn('Retry-After', response_headers)
+        with web.login_lock:
+            web.login_failures.clear()
+        self.assertEqual(self.request('POST', '/api/login', json.dumps({'password': 'x'}), headers)[0], 200)
+
+    def test_failure_window_expires_and_secure_cookie_is_supported(self):
+        with patch.object(web, 'LOGIN_WINDOW', 60), patch.object(web.time, 'monotonic', side_effect=[100] * 5 + [101, 161]):
+            for _ in range(5):
+                self.assertEqual(web.authenticate('wrong'), 401)
+            self.assertEqual(web.authenticate('x'), 429)
+            self.assertEqual(web.authenticate('x'), 200)
+        with patch.object(web, 'SECURE_COOKIE', True):
+            self.assertIn('; Secure', web.session_cookie('test', 60))
 
     def test_wrong_password_does_not_create_session(self):
         status, headers, _ = self.request('POST', '/api/login', json.dumps({'password': 'wrong'}), {'X-CSRF-Token': web.LOGIN_TOKEN})

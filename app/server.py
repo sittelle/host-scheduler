@@ -5,6 +5,7 @@ import os
 import secrets
 import threading
 import time
+from collections import deque
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +20,11 @@ LOGIN_TOKEN = secrets.token_urlsafe(32)
 SESSION_TTL = 12 * 60 * 60
 sessions = {}
 sessions_lock = threading.Lock()
+# One shared password protects all clients, so the limit is shared as well.
+LOGIN_MAX_FAILURES = 5
+LOGIN_WINDOW = 60
+login_failures = deque()
+login_lock = threading.Lock()
 INDEX = Path(__file__).with_name('index.html').read_bytes()
 LOGIN = Path(__file__).with_name('login.html').read_bytes()
 SECURE_COOKIE = os.environ.get('SCHEDULER_SECURE_COOKIE', '').lower() == 'true'
@@ -31,12 +37,30 @@ def communicate(payload):
         return {'error': str(exc)}
 
 
+def authenticate(password):
+    now = time.monotonic()
+    with login_lock:
+        while login_failures and login_failures[0] <= now - LOGIN_WINDOW:
+            login_failures.popleft()
+        if len(login_failures) >= LOGIN_MAX_FAILURES:
+            return 429
+        if not isinstance(password, str) or not hmac.compare_digest(password.encode(), PASSWORD.encode()):
+            login_failures.append(now)
+            return 401
+        login_failures.clear()
+        return 200
+
+
 def session_cookie(value, max_age):
     secure = '; Secure' if SECURE_COOKIE else ''
     return f'scheduler_session={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}'
 
 
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
+
     def respond(self, code, body, content_type='application/json; charset=utf-8', cookie=None):
         self.send_response(code)
         self.send_header('Content-Type', content_type)
@@ -47,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         if cookie:
             self.send_header('Set-Cookie', cookie)
+        if code == 429:
+            self.send_header('Retry-After', str(LOGIN_WINDOW))
         self.end_headers()
         self.wfile.write(body)
 
@@ -97,8 +123,10 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if path == '/api/login':
                 password = data.get('password')
-                if not isinstance(password, str) or not hmac.compare_digest(password.encode(), PASSWORD.encode()):
-                    time.sleep(0.5)
+                result = authenticate(password)
+                if result == 429:
+                    return self.respond(429, b'{"error":"Too many attempts. Try again later."}')
+                if result != 200:
                     return self.respond(401, b'{"error":"Invalid password"}')
                 session_id = secrets.token_urlsafe(32)
                 csrf = secrets.token_urlsafe(32)
