@@ -16,29 +16,29 @@ lock = threading.RLock()
 
 def validate(data):
     if not isinstance(data, dict) or set(data) != {'enabled', 'timezone', 'days'} or type(data['enabled']) is not bool:
-        raise ValueError('Ungültige Einstellungen')
+        raise ValueError('Invalid settings')
     if not isinstance(data['timezone'], str) or len(data['timezone']) > 100:
-        raise ValueError('Ungültige Zeitzone')
+        raise ValueError('Invalid time zone')
     try:
         ZoneInfo(data['timezone'])
     except (ZoneInfoNotFoundError, ValueError):
-        raise ValueError('Unbekannte Zeitzone') from None
+        raise ValueError('Unknown time zone') from None
     if not isinstance(data['days'], list) or len(data['days']) != 7:
-        raise ValueError('Sieben Wochentage erforderlich')
+        raise ValueError('Seven days are required')
     for day in data['days']:
         if day is None:
             continue
         if not isinstance(day, dict) or set(day) != {'start', 'end'}:
-            raise ValueError('Ungültiger Tag')
+            raise ValueError('Invalid day')
         for value in (day['start'], day['end']):
             if not isinstance(value, str) or len(value) != 5 or value[2] != ':' or not (value[:2] + value[3:]).isascii() or not (value[:2] + value[3:]).isdigit():
-                raise ValueError('Uhrzeit muss HH:MM sein')
+                raise ValueError('Time must use HH:MM')
             if int(value[:2]) > 23 or int(value[3:]) > 59:
-                raise ValueError('Ungültige Uhrzeit')
+                raise ValueError('Invalid time')
         if day['start'] >= day['end']:
-            raise ValueError('Ende muss am selben Tag nach dem Beginn liegen')
+            raise ValueError('End time must be after the start time on the same day')
     if data['enabled'] and not any(data['days']):
-        raise ValueError('Mindestens ein aktiver Tag erforderlich')
+        raise ValueError('At least one active day is required')
     return data
 
 
@@ -107,12 +107,12 @@ def helper_request(payload):
 def poweroff(wake=None):
     response = helper_request({'action': 'poweroff', 'wake': wake})
     if response.get('ok') is not True:
-        raise ValueError('Power-Helfer meldet einen Fehler')
+        raise ValueError('Power helper returned an error')
 
 
 def request(req):
     if not isinstance(req, dict):
-        raise ValueError('Ungültige Anfrage')
+        raise ValueError('Invalid request')
     action = req.get('action')
     with lock:
         if action == 'get' and set(req) == {'action'}:
@@ -123,10 +123,10 @@ def request(req):
         if action == 'shutdown' and set(req) == {'action', 'minutes'}:
             minutes = req['minutes']
             if type(minutes) is not int or not 0 <= minutes <= 10080:
-                raise ValueError('Aufwachzeit muss zwischen 0 und 10080 Minuten liegen')
+                raise ValueError('Wake-up time must be between 0 and 10080 minutes')
             poweroff(int(time.time()) + minutes * 60 if minutes else None)
             return {'ok': True}
-    raise ValueError('Unbekannte Aktion')
+    raise ValueError('Unknown action')
 
 
 def scheduler():
