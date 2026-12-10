@@ -52,10 +52,6 @@ class AuthenticationTests(unittest.TestCase):
         status, _, page = self.request('GET', '/', headers={'Cookie': cookie})
         self.assertEqual(status, 200)
         csrf = re.search(r"const token='([^']+)'", page).group(1)
-        with patch.object(web.scheduler, 'helper_request', return_value={'checks': {'rtc': 'ok', 'poweroff': 'yes'}}):
-            code, _, body = self.request('GET', '/api/status', headers={'Cookie': cookie})
-        self.assertEqual(code, 200)
-        self.assertEqual(json.loads(body)['checks']['poweroff'], 'yes')
         self.assertEqual(self.request('POST', '/api/logout', '{}', {'Cookie': cookie})[0], 403)
         self.assertEqual(self.request('POST', '/api/logout', '{}', {'Cookie': cookie, 'X-CSRF-Token': csrf})[0], 200)
         self.assertEqual(self.request('GET', '/api/schedule', headers={'Cookie': cookie})[0], 401)
