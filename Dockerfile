@@ -1,4 +1,4 @@
-FROM python:3.13-alpine3.23@sha256:bf88c40985006a79ca25458159a4da1dffc457f9ae234e948b2d6df56ca5ebd2 AS base
+FROM python:3.15-alpine3.23@sha256:32f06114a111c2467804d06194c5584f16804a78cfaf427fb1fcbb0b3391d0f1 AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apk upgrade --no-cache && python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip/_bundled
 FROM base AS helper
