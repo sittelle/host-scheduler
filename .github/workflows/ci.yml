@@ -5,6 +5,8 @@ on:
     branches: [main]
 permissions:
   contents: read
+env:
+  GIT_DEFAULT_HASH: sha256
 jobs:
   verify:
     runs-on: ubuntu-latest

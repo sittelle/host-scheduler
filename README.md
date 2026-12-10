@@ -42,4 +42,4 @@ docker build --target helper -t host-scheduler-helper:local .
 docker compose config -q
 ```
 
-GitHub Actions führt auf Pull Requests und auf `main` den Job `verify` mit Tests, Syntaxprüfung und Container-Build aus. Nach erfolgreicher Prüfung auf `main` veröffentlicht der `publish`-Job die Web-Tags `latest` und Commit-SHA sowie die Helfer-Tags `helper` und `helper-<Commit-SHA>` in GHCR. Die Sichtbarkeit des GHCR-Pakets lässt sich in den GitHub-Paketeinstellungen überprüfen und auf öffentlich setzen.
+Das Repository verwendet das Git-Objektformat SHA-256; CI setzt `GIT_DEFAULT_HASH=sha256` für den Checkout. GitHub Actions führt auf Pull Requests und auf `main` den Job `verify` mit Tests, Syntaxprüfung und Container-Build aus. Nach erfolgreicher Prüfung auf `main` veröffentlicht der `publish`-Job die Web-Tags `latest` und Commit-SHA sowie die Helfer-Tags `helper` und `helper-<Commit-SHA>` in GHCR. Die Sichtbarkeit des GHCR-Pakets lässt sich in den GitHub-Paketeinstellungen überprüfen und auf öffentlich setzen.
