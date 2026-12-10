@@ -20,7 +20,7 @@ services:
     mem_limit: 128m
 
   power-helper:
-    image: ghcr.io/sittelle/host-scheduler:helper
+    image: ghcr.io/sittelle/host-scheduler-helper:latest
     restart: unless-stopped
     network_mode: none
     devices:
