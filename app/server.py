@@ -73,6 +73,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(401, b'{"error":"Sign-in required"}')
         if path == '/':
             return self.respond(200, INDEX.replace(b'__CSRF_TOKEN__', csrf.encode()), 'text/html; charset=utf-8')
+        if path == '/api/system-time':
+            try:
+                return self.respond(200, json.dumps(scheduler.system_time()).encode())
+            except (OSError, ValueError):
+                return self.respond(503, b'{"error":"Host time zone unavailable"}')
         if path == '/api/schedule':
             result = communicate({'action': 'get'})
             return self.respond(400 if 'error' in result else 200, json.dumps(result).encode())

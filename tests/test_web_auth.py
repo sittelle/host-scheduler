@@ -52,6 +52,12 @@ class AuthenticationTests(unittest.TestCase):
         status, _, page = self.request('GET', '/', headers={'Cookie': cookie})
         self.assertEqual(status, 200)
         csrf = re.search(r"const token='([^']+)'", page).group(1)
+        with patch.object(web.scheduler, 'system_time', return_value={'system_time': 'Host time'}):
+            code, _, body = self.request('GET', '/api/system-time', headers={'Cookie': cookie})
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body), {'system_time': 'Host time'})
+        with patch.object(web.scheduler, 'system_time', side_effect=OSError('unavailable')):
+            self.assertEqual(self.request('GET', '/api/system-time', headers={'Cookie': cookie})[0], 503)
         self.assertEqual(self.request('POST', '/api/logout', '{}', {'Cookie': cookie})[0], 403)
         self.assertEqual(self.request('POST', '/api/logout', '{}', {'Cookie': cookie, 'X-CSRF-Token': csrf})[0], 200)
         self.assertEqual(self.request('GET', '/api/schedule', headers={'Cookie': cookie})[0], 401)

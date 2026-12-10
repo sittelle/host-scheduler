@@ -10,6 +10,7 @@ services:
       SCHEDULER_PASSWORD: ${SCHEDULER_PASSWORD:?Set SCHEDULER_PASSWORD in a protected .env file}
     volumes:
       - scheduler-data:/data
+      - /etc/localtime:/run/host-localtime:ro
       - helper-socket:/run/power-helper:ro
     read_only: true
     cap_drop:
