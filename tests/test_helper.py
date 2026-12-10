@@ -14,7 +14,7 @@ spec.loader.exec_module(h)
 
 class HelperTests(unittest.TestCase):
     def test_rejects_arbitrary_requests(self):
-        for request in [{'action': 'shell', 'wake': None}, {'action': 'poweroff', 'wake': None, 'cmd': 'id'}, {'action': 'poweroff', 'wake': True}, {'action': 'poweroff', 'wake': int(time.time()) - 1}, {'action': 'poweroff', 'wake': int(time.time()) + h.MAX_WAKE_SECONDS + 100}]:
+        for request in [{'action': 'status'}, {'action': 'shell', 'wake': None}, {'action': 'poweroff', 'wake': None, 'cmd': 'id'}, {'action': 'poweroff', 'wake': True}, {'action': 'poweroff', 'wake': int(time.time()) - 1}, {'action': 'poweroff', 'wake': int(time.time()) + h.MAX_WAKE_SECONDS + 100}]:
             with self.subTest(request=request), self.assertRaises(ValueError), patch.object(h.subprocess, 'run') as run:
                 h.execute(request)
                 run.assert_not_called()
@@ -24,18 +24,6 @@ class HelperTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 h.execute({'action': 'poweroff', 'wake': int(time.time()) + 600})
             self.assertEqual(run.call_count, 1)
-
-    def test_diagnostics_are_read_only_and_report_results(self):
-        rtc = subprocess.CompletedProcess([], 0, stdout='', stderr='')
-        power = subprocess.CompletedProcess([], 0, stdout='   string "yes"\n', stderr='')
-        with patch.object(h.subprocess, 'run', side_effect=[rtc, power]) as run:
-            self.assertEqual(h.execute({'action': 'status'}), {'checks': {'rtc': 'ok', 'poweroff': 'yes'}})
-            self.assertEqual(run.call_args_list[0].args[0][-2:], ['-m', 'show'])
-            self.assertIn('org.freedesktop.login1.Manager.CanPowerOff', run.call_args_list[1].args[0])
-
-    def test_diagnostics_report_unavailable(self):
-        with patch.object(h.subprocess, 'run', side_effect=OSError('unavailable')):
-            self.assertEqual(h.execute({'action': 'status'}), {'checks': {'rtc': 'unavailable', 'poweroff': 'unavailable'}})
 
     def test_socket_executes_only_valid_request(self):
         client, server = socket.socketpair()

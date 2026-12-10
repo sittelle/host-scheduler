@@ -25,7 +25,7 @@ test('bulk times affect only selected days and are saved explicitly', async () =
     requests.push({path, options});
     return {ok: true, json: async () => path === '/api/schedule' && !options
       ? {schedule: {enabled: false, timezone: 'Europe/Berlin', days: Array(7).fill(null)}}
-      : path === '/api/status' ? {checks: {rtc: 'ok', poweroff: 'yes'}} : {ok: true}};
+      : {ok: true}};
   };
   const html = fs.readFileSync('app/index.html', 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
