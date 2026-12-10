@@ -76,12 +76,6 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/schedule':
             result = communicate({'action': 'get'})
             return self.respond(400 if 'error' in result else 200, json.dumps(result).encode())
-        if path == '/api/status':
-            try:
-                result = scheduler.helper_request({'action': 'status'})
-                return self.respond(200, json.dumps(result).encode())
-            except (OSError, ValueError):
-                return self.respond(503, '{"error":"Power helper unavailable"}'.encode())
         self.respond(404, b'Not found')
 
     def do_POST(self):
