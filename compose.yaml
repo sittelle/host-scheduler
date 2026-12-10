@@ -1,0 +1,45 @@
+services:
+  scheduler:
+    image: ghcr.io/sittelle/host-scheduler:latest
+    restart: unless-stopped
+    depends_on:
+      - power-helper
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SCHEDULER_PASSWORD: ${SCHEDULER_PASSWORD:?Set SCHEDULER_PASSWORD in a protected .env file}
+    volumes:
+      - scheduler-data:/data
+      - helper-socket:/run/power-helper:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+
+  power-helper:
+    image: ghcr.io/sittelle/host-scheduler:helper
+    restart: unless-stopped
+    network_mode: none
+    devices:
+      - /dev/rtc0:/dev/rtc0
+    volumes:
+      - helper-socket:/run/power-helper
+      - scheduler-data:/data
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_TIME
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 64m
+
+volumes:
+  scheduler-data:
+  helper-socket:
