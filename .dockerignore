@@ -2,6 +2,7 @@
 !app/
 !app/server.py
 !app/index.html
+!app/login.html
 !app/scheduler.py
 !helper/
 !helper/power_helper.py
