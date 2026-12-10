@@ -1,0 +1,55 @@
+import datetime as dt
+import importlib.util
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('scheduler', 'app/scheduler.py')
+s = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(s)
+
+
+def schedule():
+    return {'enabled': True, 'timezone': 'Europe/Berlin', 'days': [{'start': '06:00', 'end': '23:00'}, {'start': '06:00', 'end': '22:00'}] + [None] * 5}
+
+
+class SchedulerTests(unittest.TestCase):
+    def test_schedule_boundaries_and_next_start(self):
+        data = s.validate(schedule())
+        # Monday 06:00 Berlin in winter.
+        running, wake = s.plan(data, dt.datetime(2026, 12, 7, 5, tzinfo=dt.timezone.utc))
+        self.assertTrue(running)
+        self.assertEqual(wake, int(dt.datetime(2026, 12, 8, 5, tzinfo=dt.timezone.utc).timestamp()))
+        running, wake = s.plan(data, dt.datetime(2026, 12, 7, 22, tzinfo=dt.timezone.utc))
+        self.assertFalse(running)
+        self.assertEqual(wake, int(dt.datetime(2026, 12, 8, 5, tzinfo=dt.timezone.utc).timestamp()))
+
+    def test_dst_nonexistent_start_skipped(self):
+        data = {'enabled': True, 'timezone': 'Europe/Berlin', 'days': [None] * 6 + [{'start': '02:30', 'end': '04:00'}]}
+        _, wake = s.plan(data, dt.datetime(2026, 3, 29, 0, tzinfo=dt.timezone.utc))
+        self.assertEqual(wake, int(dt.datetime(2026, 4, 5, 0, 30, tzinfo=dt.timezone.utc).timestamp()))
+
+    def test_invalid_schedules(self):
+        for start, end in [('23:00', '06:00'), ('24:00', '23:00'), ('aa:bb', '23:00')]:
+            data = schedule()
+            data['days'][0] = {'start': start, 'end': end}
+            with self.assertRaises(ValueError):
+                s.validate(data)
+        with self.assertRaises(ValueError):
+            s.validate({'enabled': True, 'timezone': 'Europe/Berlin', 'days': [None] * 7})
+
+    def test_persistence(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(s, 'STATE', os.path.join(directory, 'schedule.json')):
+            self.assertFalse(s.load()['enabled'])
+            s.save(schedule())
+            self.assertEqual(s.load(), schedule())
+
+    def test_rejects_bad_shutdown(self):
+        for value in [-1, 10081, True, '30']:
+            with self.assertRaises(ValueError):
+                s.request({'action': 'shutdown', 'minutes': value})
+
+
+if __name__ == '__main__':
+    unittest.main()
