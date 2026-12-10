@@ -87,11 +87,11 @@ def plan(data, now):
     return running, None
 
 
-def poweroff(wake=None):
+def helper_request(payload):
     with socket.socket(socket.AF_UNIX) as conn:
         conn.settimeout(70)
         conn.connect('/run/power-helper/control.sock')
-        conn.sendall(json.dumps({'action': 'poweroff', 'wake': wake}).encode() + b'\n')
+        conn.sendall(json.dumps(payload).encode() + b'\n')
         data = b''
         while b'\n' not in data and len(data) <= 4096:
             chunk = conn.recv(4096)
@@ -99,8 +99,15 @@ def poweroff(wake=None):
                 break
             data += chunk
         response = json.loads(data)
-        if response.get('ok') is not True:
-            raise ValueError(response.get('error', 'Power-Helfer meldet einen Fehler'))
+        if response.get('error'):
+            raise ValueError(response['error'])
+        return response
+
+
+def poweroff(wake=None):
+    response = helper_request({'action': 'poweroff', 'wake': wake})
+    if response.get('ok') is not True:
+        raise ValueError('Power-Helfer meldet einen Fehler')
 
 
 def request(req):

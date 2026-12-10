@@ -2,6 +2,7 @@
 """Minimal power-operation broker. Socket access grants power control."""
 import json
 import os
+import re
 import socket
 import stat
 import subprocess
@@ -11,7 +12,28 @@ SOCKET = '/run/power-helper/control.sock'
 MAX_WAKE_SECONDS = 15 * 24 * 60 * 60
 
 
+def diagnostic():
+    results = {}
+    try:
+        rtc = subprocess.run(['/usr/sbin/rtcwake', '-d', '/dev/rtc0', '-m', 'show'], capture_output=True, text=True, timeout=5)
+        results['rtc'] = 'ok' if rtc.returncode == 0 else 'unavailable'
+    except (OSError, subprocess.SubprocessError):
+        results['rtc'] = 'unavailable'
+    try:
+        query = subprocess.run(['/usr/bin/dbus-send', '--system', '--print-reply', '--dest=org.freedesktop.login1', '/org/freedesktop/login1', 'org.freedesktop.login1.Manager.CanPowerOff'], capture_output=True, text=True, timeout=5)
+        if query.returncode != 0:
+            results['poweroff'] = 'unavailable'
+        else:
+            matches = re.findall(r'\bstring "(yes|no|challenge|na)"', query.stdout)
+            results['poweroff'] = matches[-1] if matches else 'unknown'
+    except (OSError, subprocess.SubprocessError):
+        results['poweroff'] = 'unavailable'
+    return {'checks': results}
+
+
 def execute(request):
+    if request == {'action': 'status'}:
+        return diagnostic()
     if not isinstance(request, dict) or set(request) != {'action', 'wake'} or request['action'] != 'poweroff':
         raise ValueError('Ungültige Aktion')
     wake = request['wake']
