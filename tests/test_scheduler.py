@@ -3,6 +3,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+from zoneinfo import ZoneInfo
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('scheduler', 'app/scheduler.py')
@@ -24,6 +25,17 @@ class SchedulerTests(unittest.TestCase):
         running, wake = s.plan(data, dt.datetime(2026, 12, 7, 22, tzinfo=dt.timezone.utc))
         self.assertFalse(running)
         self.assertEqual(wake, int(dt.datetime(2026, 12, 8, 5, tzinfo=dt.timezone.utc).timestamp()))
+
+    def test_host_time_zone_overrides_saved_time_zone(self):
+        data = schedule()
+        moment = dt.datetime(2026, 12, 7, 5, 30, tzinfo=dt.timezone.utc)
+        self.assertTrue(s.plan(data, moment)[0])  # Saved time zone: Berlin.
+        self.assertFalse(s.plan(data, moment, ZoneInfo('Europe/London'))[0])
+
+    def test_system_time_uses_host_time_zone(self):
+        with patch.object(s, 'host_timezone', return_value=ZoneInfo('Europe/London')):
+            displayed = s.system_time()['system_time']
+        self.assertRegex(displayed, r'\b(?:GMT|BST) \(UTC[+-]\d{4}\)$')
 
     def test_dst_nonexistent_start_skipped(self):
         data = {'enabled': True, 'timezone': 'Europe/Berlin', 'days': [None] * 6 + [{'start': '02:30', 'end': '04:00'}]}

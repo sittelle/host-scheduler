@@ -65,9 +65,20 @@ def save(data):
             os.unlink(path)
 
 
-def plan(data, now):
+def host_timezone():
+    # Use the host's TZif file, including its daylight-saving transition rules.
+    with open('/run/host-localtime', 'rb') as localtime:
+        return ZoneInfo.from_file(localtime)
+
+
+def system_time():
+    now = dt.datetime.now(dt.timezone.utc).astimezone(host_timezone())
+    return {'system_time': now.strftime('%d %b %Y, %H:%M:%S %Z (UTC%z)')}
+
+
+def plan(data, now, zone=None):
     """Return (currently running, next start as UTC timestamp)."""
-    zone = ZoneInfo(data['timezone'])
+    zone = zone or ZoneInfo(data['timezone'])
     local = now.astimezone(zone)
     today = local.date()
     day = data['days'][local.weekday()]
@@ -135,7 +146,7 @@ def scheduler():
             with lock:
                 data = load()
                 if data['enabled']:
-                    running, wake = plan(data, dt.datetime.now(dt.timezone.utc))
+                    running, wake = plan(data, dt.datetime.now(dt.timezone.utc), host_timezone())
                     if not running and wake:
                         poweroff(wake)
         except (ValueError, OSError) as exc:

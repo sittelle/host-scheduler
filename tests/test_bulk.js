@@ -25,12 +25,14 @@ test('bulk times affect only selected days and are saved explicitly', async () =
     requests.push({path, options});
     return {ok: true, json: async () => path === '/api/schedule' && !options
       ? {schedule: {enabled: false, timezone: 'Europe/Berlin', days: Array(7).fill(null)}}
-      : {ok: true}};
+      : path === '/api/system-time' ? {system_time: '10 Dec 2026, 12:00:00 GMT (UTC+0000)'} : {ok: true}};
   };
   const html = fs.readFileSync('app/index.html', 'utf8');
+  assert.doesNotMatch(html, /id="timezone"|Server management|Outside active hours/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  vm.runInNewContext(script, {document, fetch, location: {}, confirm: () => false});
+  vm.runInNewContext(script, {document, fetch, location: {}, confirm: () => false, setInterval: () => 0});
   await new Promise(resolve => setImmediate(resolve));
+  assert.match(element('#system-time').textContent, /GMT \(UTC\+0000\)/);
   const inputs = i => days.children[i].querySelectorAll('input');
   element('#apply-times').onclick();
   assert.match(element('#bulk-status').textContent, /Select at least one day/);
