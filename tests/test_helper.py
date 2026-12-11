@@ -1,4 +1,5 @@
 import importlib.util
+import errno
 import json
 import os
 import socket
@@ -15,6 +16,33 @@ spec.loader.exec_module(h)
 
 
 class HelperTests(unittest.TestCase):
+    def test_error_classification_is_conservative(self):
+        self.assertTrue(h.retryable_error(TimeoutError()))
+        self.assertTrue(h.retryable_error(OSError(errno.ECONNREFUSED, 'refused')))
+        self.assertFalse(h.retryable_error(PermissionError(errno.EACCES, 'denied')))
+        self.assertFalse(h.retryable_error(subprocess.CalledProcessError(1, 'dbus-send')))
+        self.assertFalse(h.retryable_error(ValueError('unknown')))
+
+    def test_error_response_exposes_retry_classification(self):
+        for error, retryable in [(PermissionError(errno.EACCES, 'denied'), False), (TimeoutError(), True)]:
+            client, server = socket.socketpair()
+            with client, patch.object(h, 'execute', side_effect=error):
+                thread = threading.Thread(target=h.handle, args=(server,))
+                thread.start()
+                client.sendall(b'{"action":"poweroff","wake":null}\n')
+                self.assertEqual(json.loads(client.recv(1024))['retryable'], retryable)
+                thread.join(2)
+
+    def test_unavailable_backend_does_not_restart_helper(self):
+        # Stop just before opening the server socket, after startup setup.
+        with patch.object(h, 'check_backend', side_effect=PermissionError('denied')), \
+             patch.object(h.os, 'lstat', side_effect=FileNotFoundError), \
+             patch.object(h.os, 'chown'), patch.object(h.os, 'chmod'), \
+             patch.object(h.os, 'makedirs'), patch.object(h.os.path, 'lexists', return_value=False), \
+             patch.object(h.socket, 'socket', side_effect=RuntimeError('socket reached')):
+            with self.assertRaisesRegex(RuntimeError, 'socket reached'):
+                h.main()
+
     def test_rejects_arbitrary_requests(self):
         for request in [{'action': 'status'}, {'action': 'shell', 'wake': None}, {'action': 'poweroff', 'wake': None, 'cmd': 'id'}, {'action': 'poweroff', 'wake': True}, {'action': 'poweroff', 'wake': int(time.time()) - 1}, {'action': 'poweroff', 'wake': int(time.time()) + h.MAX_WAKE_SECONDS + 100}]:
             with self.subTest(request=request), self.assertRaises(ValueError), patch.object(h, 'check_backend') as check, patch.object(h.subprocess, 'run') as run:

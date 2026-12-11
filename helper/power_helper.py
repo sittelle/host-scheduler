@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Minimal power-operation broker. Socket access grants power control."""
 import json
+import errno
 import os
 import re
 import socket
@@ -13,6 +14,15 @@ HOST_CONTROL = '/run/host-control'
 BACKEND = os.environ.get('SCHEDULER_SHUTDOWN_BACKEND', 'varlink')
 MAX_WAKE_SECONDS = 15 * 24 * 60 * 60
 MAX_VARLINK_RESPONSE = 65536
+TRANSIENT_ERRNOS = {errno.EAGAIN, errno.ECONNREFUSED, errno.ECONNRESET, errno.ETIMEDOUT}
+
+
+def retryable_error(exc):
+    # Unknown errors, including access denials and command failures, are not
+    # safely distinguishable from configuration failures.
+    return isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)) or (
+        isinstance(exc, OSError) and exc.errno in TRANSIENT_ERRNOS
+    )
 
 
 def varlink_call(method, parameters):
@@ -87,7 +97,8 @@ def handle(conn):
             result = execute(json.loads(data))
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             print('Power request failed:', exc, flush=True)
-            result = {'error': 'Shutdown or RTC alarm configuration failed; check helper logs'}
+            result = {'error': 'Shutdown or RTC alarm configuration failed; check helper logs',
+                      'retryable': retryable_error(exc)}
         try:
             conn.sendall(json.dumps(result).encode() + b'\n')
         except OSError:
@@ -98,7 +109,9 @@ def main():
     try:
         check_backend()
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
-        raise SystemExit(f'Shutdown backend unavailable: {exc}') from exc
+        # Stay alive so Docker does not repeatedly restart and retry a broken
+        # backend. Each subsequent explicit request checks the backend again.
+        print(f'Shutdown backend unavailable: {exc}', flush=True)
     # Migrate the volume from earlier root-run images without following links.
     state = '/data/schedule.json'
     try:
