@@ -111,6 +111,34 @@ class SchedulerTests(unittest.TestCase):
                 s.request({'action': 'shutdown_until_next_start'})
             poweroff.assert_not_called()
 
+    def test_next_start_uses_host_timezone_and_disabled_schedule(self):
+        now = dt.datetime(2026, 12, 7, 12, tzinfo=dt.timezone.utc)
+        data = schedule()
+        self.assertEqual(s.next_start(data, now, ZoneInfo('Europe/Berlin')), {'date': '2026-12-08', 'time': '06:00'})
+        data['enabled'] = False
+        self.assertEqual(s.next_start(data, now, ZoneInfo('Europe/Berlin')), {'date': '', 'time': ''})
+
+    def test_manual_wake_date_checks_timezone_range_and_dst(self):
+        zone = ZoneInfo('Europe/Berlin')
+        now = dt.datetime(2026, 3, 28, 12, tzinfo=dt.timezone.utc).timestamp()
+        wake = s.wake_timestamp('2026-03-30', '06:15', now, zone)
+        self.assertEqual(wake, int(dt.datetime(2026, 3, 30, 4, 15, tzinfo=dt.timezone.utc).timestamp()))
+        autumn_now = dt.datetime(2026, 10, 24, 12, tzinfo=dt.timezone.utc).timestamp()
+        self.assertEqual(s.wake_timestamp('2026-10-25', '02:30', autumn_now, zone),
+                         int(dt.datetime(2026, 10, 25, 0, 30, tzinfo=dt.timezone.utc).timestamp()))
+        for date, clock in [('2026-03-29', '02:30'), ('2026-03-27', '12:00'), ('2026-04-20', '12:00'), ('2026-03-30', '24:00'), ('bad', '06:00')]:
+            with self.subTest(date=date, clock=clock), self.assertRaises(ValueError):
+                s.wake_timestamp(date, clock, now, zone)
+
+    def test_manual_wake_request_never_powers_off_on_invalid_input(self):
+        with patch.object(s, 'host_timezone', return_value=ZoneInfo('UTC')), patch.object(s, 'poweroff') as poweroff:
+            with self.assertRaises(ValueError):
+                s.request({'action': 'shutdown_until', 'date': '2000-01-01', 'time': '06:00'})
+            poweroff.assert_not_called()
+        with patch.object(s, 'host_timezone', return_value=ZoneInfo('UTC')), patch.object(s.time, 'time', return_value=0), patch.object(s, 'poweroff') as poweroff:
+            self.assertEqual(s.request({'action': 'shutdown_until', 'date': '1970-01-02', 'time': '06:00'}), {'ok': True})
+            poweroff.assert_called_once_with(108000)
+
     def test_manual_start_outside_waits_for_observed_window_to_end(self):
         monitor = s.ScheduleMonitor()
         data = schedule()
