@@ -16,17 +16,18 @@ Obtain `compose.yaml` from the repository. Create a private `.env` for Compose i
 ```sh
 umask 077
 printf 'SCHEDULER_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
+```
+
+For the standard configuration, AppArmor remains enabled. On hosts without the required Varlink shutdown interface, such as systemd 259, edit `compose.yaml` before starting: comment out the default `/run/systemd/io.systemd.Login` source and uncomment every line marked `Fallback` (remove `# Fallback: `). These changes select the host system D-Bus and disable AppArmor confinement **only for the power-helper container**. The other Compose restrictions remain in place. This does not install software or profiles on the host. D-Bus or polkit may still deny a request depending on the host.
+
+Start either configuration with:
+
+```sh
+docker compose pull
 docker compose up -d
 ```
 
-For the standard configuration, AppArmor remains enabled. On hosts without the required Varlink shutdown interface, obtain `compose.apparmor-fallback.yaml` as well and explicitly use both files:
-
-```sh
-docker compose -f compose.yaml -f compose.apparmor-fallback.yaml pull
-docker compose -f compose.yaml -f compose.apparmor-fallback.yaml up -d
-```
-
-Use both `-f` options for subsequent Compose commands such as `logs`, `pull` and `down`. This fallback disables AppArmor confinement **only for the power-helper container**, keeps the other Compose restrictions, and uses the existing logind D-Bus shutdown call. It does not install software or profiles on the host. D-Bus or polkit may still deny a request depending on the host. When upgrading an existing installation, an enabled schedule outside its active hours may shut down the host shortly after the updated containers start.
+When upgrading an existing installation, an enabled schedule outside its active hours may shut down the host shortly after the updated containers start.
 
 Open `http://127.0.0.1:8080` and sign in using the password in `.env`. There is no minimum length or other password policy. Sessions last until sign-out, for at most 12 hours, or until the web container restarts. After five failed sign-in attempts within one minute, sign-ins are temporarily blocked for all clients; this shared limit also applies behind a reverse proxy and resets when the container restarts. The container binds only to localhost by default. For remote access, use an SSH tunnel or a securely configured HTTPS reverse proxy with additional access control. HTTP does not encrypt credentials; do not expose the interface unprotected to a network or the internet. Docker administrators can see the password. When using HTTPS, set `SCHEDULER_SECURE_COOKIE=true` in `.env` and recreate the container to add the Secure attribute to the session cookie.
 
@@ -52,7 +53,6 @@ docker build --target web -t host-scheduler:local .
 docker build --target helper -t host-scheduler-helper:local .
 ./scripts/scan-images.sh host-scheduler:local host-scheduler-helper:local
 docker compose config -q
-docker compose -f compose.yaml -f compose.apparmor-fallback.yaml config -q
 ```
 
 This repository uses the SHA-256 Git object format; CI sets `GIT_DEFAULT_HASH=sha256` for checkout. On pull requests, pushes to `main`, manual runs and a weekly schedule, GitHub Actions runs the `verify` job with tests, a syntax check, container builds and vulnerability scans. The scan fails on detected high or critical vulnerabilities, including unfixed findings. The scheduled run also checks the currently published images; it does not deploy updates. Dependabot is configured to propose weekly Docker base-image and GitHub Actions updates, provided repository settings permit it. The Trivy scanner image is pinned by digest in `scripts/scan-images.sh` and must also be kept current. After a successful check on `main`, the `publish` job builds and scans the actual images again before publishing: `ghcr.io/sittelle/host-scheduler` and `ghcr.io/sittelle/host-scheduler-helper`. Both receive a `latest` tag and a tag with the same commit SHA, identifying matching versions. For reproducible installations, use the same commit SHA on both images instead of `latest`. The visibility of each GHCR package can be checked and set to public in its GitHub package settings.
