@@ -1,0 +1,15 @@
+# Explicit opt-in for hosts without io.systemd.Shutdown, such as systemd 259.
+services:
+  power-helper:
+    environment:
+      SCHEDULER_SHUTDOWN_BACKEND: dbus
+      DBUS_SYSTEM_BUS_ADDRESS: unix:path=/run/host-control
+    volumes:
+      - type: bind
+        source: /run/dbus/system_bus_socket
+        target: /run/host-control
+        read_only: true
+        bind:
+          create_host_path: false
+    security_opt:
+      - apparmor=unconfined
