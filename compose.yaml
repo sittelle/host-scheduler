@@ -30,7 +30,12 @@ services:
     volumes:
       - helper-socket:/run/power-helper
       - scheduler-data:/data
-      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket:ro
+      - type: bind
+        source: /run/systemd/io.systemd.Login
+        target: /run/host-control
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     cap_drop:
       - ALL

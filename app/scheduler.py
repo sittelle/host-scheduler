@@ -100,7 +100,7 @@ def plan(data, now, zone=None):
 
 def helper_request(payload):
     with socket.socket(socket.AF_UNIX) as conn:
-        conn.settimeout(70)
+        conn.settimeout(85)
         conn.connect('/run/power-helper/control.sock')
         conn.sendall(json.dumps(payload).encode() + b'\n')
         data = b''
