@@ -6,7 +6,7 @@ const vm = require('node:vm');
 async function setup(savedDays = Array(7).fill(null), enabled = false, inherited = undefined) {
   const elements = new Map();
   function element(selector) {
-    if (!elements.has(selector)) elements.set(selector, {value: '', checked: false, textContent: '', setAttribute() {}});
+    if (!elements.has(selector)) elements.set(selector, {value: '', checked: false, textContent: '', setAttribute() {}, style: {setProperty() {}}});
     return elements.get(selector);
   }
   const days = {children: [], append(row) { this.children.push(row); }};
@@ -16,7 +16,7 @@ async function setup(savedDays = Array(7).fill(null), enabled = false, inherited
     createElement() {
       const children = new Map();
       return {querySelector(selector) {
-        if (!children.has(selector)) children.set(selector, {value: '', textContent: '', setAttribute() {}});
+        if (!children.has(selector)) children.set(selector, {value: '', textContent: '', setAttribute() {}, style: {setProperty() {}}});
         return children.get(selector);
       }, set innerHTML(value) { this.html = value; }};
     },
@@ -27,6 +27,7 @@ async function setup(savedDays = Array(7).fill(null), enabled = false, inherited
     return {ok: true, json: async () => path === '/api/schedule' && !options?.method
       ? {schedule: {enabled, timezone: 'Europe/Berlin', days: savedDays, inherited}}
       : path === '/api/system-time' ? {system_time: '10 Dec 2026, 12:00:00 GMT (UTC+0000)'}
+      : path === '/api/next-start' ? {date: '2026-12-12', time: '06:00'}
       : path === '/api/scheduler-status' ? {message: 'Automatic shutdown paused'} : {ok: true}};
   };
   const html = fs.readFileSync('app/index.html', 'utf8');
@@ -42,7 +43,7 @@ function lastSchedule(ui) { return JSON.parse(ui.requests.filter(r => r.path ===
 test('sliders inherit untouched days, support copy actions and save in 15 minute steps', async () => {
   const ui = await setup();
   assert.doesNotMatch(ui.html, /id="apply-times"|id="bulk-start"/);
-  assert.match(ui.days[0].html, /type="range" min="0" max="1425" step="15"/);
+  assert.match(ui.days[0].html, /type="range" min="0" max="1440" step="15"/);
   change(ui, 0, '.end-slider', 1380);
   change(ui, 0, '.start-slider', 360);
   assert.equal(part(ui, 6, '.start-time').textContent, '06:00');
@@ -64,6 +65,11 @@ test('sliders inherit untouched days, support copy actions and save in 15 minute
   assert.deepEqual(lastSchedule(ui).days, Array(7).fill({start: '06:15', end: '23:00'}));
   await ui.element('#shutdown-until-next-start').onclick();
   assert.equal(ui.requests.find(r => r.path === '/api/shutdown-until-next-start').options.method, 'POST');
+  assert.equal(ui.element('#wake-date').value, '2026-12-12');
+  assert.equal(ui.element('#wake-time').value, '06:00');
+  await ui.element('#shutdown').onclick();
+  const manual = ui.requests.find(r => r.path === '/api/shutdown-until');
+  assert.deepEqual(JSON.parse(manual.options.body), {date: '2026-12-12', time: '06:00'});
 });
 
 test('inheritance persists after saving and reloading', async () => {

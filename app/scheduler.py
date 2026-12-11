@@ -4,6 +4,7 @@ import datetime as dt
 import errno
 import json
 import os
+import re
 import socket
 import tempfile
 import threading
@@ -15,6 +16,7 @@ DEFAULT = {'enabled': False, 'timezone': 'Europe/Berlin', 'days': [None] * 7}
 lock = threading.RLock()
 MAX_SHUTDOWN_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 60
+MAX_WAKE_SECONDS = 15 * 24 * 60 * 60
 TRANSIENT_ERRNOS = {errno.EAGAIN, errno.ECONNREFUSED, errno.ECONNRESET, errno.ETIMEDOUT, errno.ENOENT}
 
 
@@ -94,6 +96,34 @@ def system_time():
     return {'system_time': now.strftime('%d %b %Y, %H:%M:%S %Z (UTC%z)')}
 
 
+def next_start(data, now, zone):
+    if not data['enabled']:
+        return {'date': '', 'time': ''}
+    _, wake = plan(data, now, zone)
+    if wake is None:
+        return {'date': '', 'time': ''}
+    local = dt.datetime.fromtimestamp(wake, zone)
+    return {'date': local.strftime('%Y-%m-%d'), 'time': local.strftime('%H:%M')}
+
+
+def wake_timestamp(date, clock, now, zone):
+    if not isinstance(date, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', date):
+        raise ValueError('Enter a valid wake-up date')
+    if not isinstance(clock, str) or not re.fullmatch(r'[0-9]{2}:[0-9]{2}', clock):
+        raise ValueError('Enter a valid wake-up time')
+    try:
+        local = dt.datetime.strptime(date + ' ' + clock, '%Y-%m-%d %H:%M').replace(tzinfo=zone)
+    except ValueError:
+        raise ValueError('Enter a valid wake-up date and time') from None
+    utc = local.astimezone(dt.timezone.utc)
+    if utc.astimezone(zone).replace(tzinfo=None) != local.replace(tzinfo=None):
+        raise ValueError('This local time does not exist due to a clock change')
+    wake = int(utc.timestamp())
+    if not now < wake <= now + MAX_WAKE_SECONDS:
+        raise ValueError('Wake-up must be in the future and within 15 days')
+    return wake
+
+
 def plan(data, now, zone=None):
     """Return (currently running, next start as UTC timestamp)."""
     zone = zone or ZoneInfo(data['timezone'])
@@ -148,6 +178,8 @@ def request(req):
             return {'schedule': load()}
         if action == 'status' and set(req) == {'action'}:
             return monitor.status()
+        if action == 'next_start' and set(req) == {'action'}:
+            return next_start(load(), dt.datetime.now(dt.timezone.utc), host_timezone())
         if action == 'save' and set(req) == {'action', 'schedule'}:
             save(req['schedule'])
             return {'ok': True}
@@ -164,6 +196,10 @@ def request(req):
             _, wake = plan(data, dt.datetime.now(dt.timezone.utc), host_timezone())
             if wake is None:
                 raise ValueError('No upcoming scheduled start is available')
+            poweroff(wake)
+            return {'ok': True}
+        if action == 'shutdown_until' and set(req) == {'action', 'date', 'time'}:
+            wake = wake_timestamp(req['date'], req['time'], time.time(), host_timezone())
             poweroff(wake)
             return {'ok': True}
     raise ValueError('Unknown action')

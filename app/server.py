@@ -110,6 +110,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/scheduler-status':
             result = communicate({'action': 'status'})
             return self.respond(400 if 'error' in result else 200, json.dumps(result).encode())
+        if path == '/api/next-start':
+            result = communicate({'action': 'next_start'})
+            return self.respond(400 if 'error' in result else 200, json.dumps(result).encode())
         self.respond(404, b'Not found')
 
     def do_POST(self):
@@ -152,6 +155,10 @@ class Handler(BaseHTTPRequestHandler):
                 if data != {}:
                     raise ValueError('Invalid request')
                 payload = {'action': 'shutdown_until_next_start'}
+            elif path == '/api/shutdown-until':
+                if set(data) != {'date', 'time'}:
+                    raise ValueError('Invalid request')
+                payload = {'action': 'shutdown_until', 'date': data['date'], 'time': data['time']}
             else:
                 return self.respond(404, b'Not found')
             result = communicate(payload)

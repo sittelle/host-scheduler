@@ -65,6 +65,12 @@ class AuthenticationTests(unittest.TestCase):
             communicate.assert_called_once_with({'action': 'status'})
         self.assertIn('id="shutdown-until-next-start"', page)
         self.assertEqual(self.request('POST', '/api/shutdown-until-next-start', '{}', {'Cookie': cookie})[0], 403)
+        manual = json.dumps({'date': '2026-12-12', 'time': '06:00'})
+        self.assertEqual(self.request('POST', '/api/shutdown-until', manual, {'Cookie': cookie})[0], 403)
+        with patch.object(web, 'communicate', return_value={'ok': True}) as communicate:
+            code, _, _ = self.request('POST', '/api/shutdown-until', manual, {'Cookie': cookie, 'X-CSRF-Token': csrf})
+            self.assertEqual(code, 200)
+            communicate.assert_called_once_with({'action': 'shutdown_until', 'date': '2026-12-12', 'time': '06:00'})
         with patch.object(web, 'communicate', return_value={'ok': True}) as communicate:
             code, _, _ = self.request('POST', '/api/shutdown-until-next-start', '{}', {'Cookie': cookie, 'X-CSRF-Token': csrf})
             self.assertEqual(code, 200)
