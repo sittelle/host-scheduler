@@ -4,7 +4,8 @@ A web interface for Linux hosts: shut down immediately, optionally wake using th
 
 ## Requirements
 
-- A Linux host with systemd-logind, Docker and Docker Compose, `/run/dbus/system_bus_socket`, a readable host time-zone file at `/etc/localtime`, and a suitable RTC device at `/dev/rtc0`. If the host device uses another path, change only the left-hand side of the `devices` mapping in `compose.yaml`; the path inside the helper remains `/dev/rtc0`.
+- A Linux host with Docker Compose, systemd-logind with `io.systemd.Shutdown.PowerOff` available over `/run/systemd/io.systemd.Login` (systemd 261 or a compatible backport), a readable host time-zone file at `/etc/localtime`, and a suitable RTC device at `/dev/rtc0`. The helper checks the logind interface at startup and before changing the RTC alarm. If the RTC device uses another path, change only the left-hand side of the `devices` mapping in `compose.yaml`; the path inside the helper remains `/dev/rtc0`.
+- On older systems such as systemd 259, the explicit AppArmor fallback below can use the host system D-Bus instead. It requires `/run/dbus/system_bus_socket` and relaxes AppArmor for the helper.
 - RTC wake-up requires a compatible RTC, wake-up enabled in the BIOS/UEFI, and a host capable of waking from the powered-off state. Virtual machines and some hardware do not support this. Test with physical access before relying on it.
 - Neither container requires the host PID namespace, the Docker socket, or `privileged` mode. The helper contains its own `rtcwake` and uses it to set the passed-through RTC device.
 
@@ -18,17 +19,26 @@ printf 'SCHEDULER_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
 docker compose up -d
 ```
 
+For the standard configuration, AppArmor remains enabled. On hosts without the required Varlink shutdown interface, obtain `compose.apparmor-fallback.yaml` as well and explicitly use both files:
+
+```sh
+docker compose -f compose.yaml -f compose.apparmor-fallback.yaml pull
+docker compose -f compose.yaml -f compose.apparmor-fallback.yaml up -d
+```
+
+Use both `-f` options for subsequent Compose commands such as `logs`, `pull` and `down`. This fallback disables AppArmor confinement **only for the power-helper container**, keeps the other Compose restrictions, and uses the existing logind D-Bus shutdown call. It does not install software or profiles on the host. D-Bus or polkit may still deny a request depending on the host. When upgrading an existing installation, an enabled schedule outside its active hours may shut down the host shortly after the updated containers start.
+
 Open `http://127.0.0.1:8080` and sign in using the password in `.env`. There is no minimum length or other password policy. Sessions last until sign-out, for at most 12 hours, or until the web container restarts. After five failed sign-in attempts within one minute, sign-ins are temporarily blocked for all clients; this shared limit also applies behind a reverse proxy and resets when the container restarts. The container binds only to localhost by default. For remote access, use an SSH tunnel or a securely configured HTTPS reverse proxy with additional access control. HTTP does not encrypt credentials; do not expose the interface unprotected to a network or the internet. Docker administrators can see the password. When using HTTPS, set `SCHEDULER_SECURE_COOKIE=true` in `.env` and recreate the container to add the Secure attribute to the session cookie.
 
 **Security boundary:** The web container runs as user 10001 without Linux capabilities and has no direct access to the host D-Bus or RTC device. It reaches only the helper's Unix socket through a shared Docker volume. The helper accepts shutdown requests with an optional, bounded RTC wake-up time; access to its socket therefore grants control over the host's power state.
 
-The helper runs as root without network access and receives `CAP_SYS_TIME`, `CAP_CHOWN`, the RTC device and the host system D-Bus. If compromised, it may perform other privileged D-Bus operations depending on host configuration and could potentially compromise the host completely. A `:ro` socket mount does not prevent D-Bus messages. Use trusted images only and restrict access to the interface and Docker. The helper mounts the data volume to migrate ownership from earlier installations. Keep both images up to date.
+The helper runs as root without network access and receives `CAP_SYS_TIME`, `CAP_CHOWN`, the RTC device and, by default, the host logind Varlink socket. On the explicit AppArmor fallback it instead receives the system D-Bus socket and is unconfined by AppArmor. Either socket can expose additional privileged operations if the helper is compromised; the D-Bus fallback is especially broad and could potentially compromise the host completely. A `:ro` socket mount does not prevent messages. Use trusted images only and restrict access to the interface and Docker. The helper mounts the data volume to migrate ownership from earlier installations. Keep both images up to date.
 
 ## Behaviour
 
 The weekly schedule is disabled by default. When enabled, it shuts down the host within approximately one minute whenever the current time falls outside all active windows, including immediately after the web container starts. The next active window is set as the RTC wake-up time. Each day's window must begin and end on the same day; overnight windows are not supported. Unticked days are inactive. To set the same times for several days, tick the days, enter the shared start and end times, select **Apply to selected days**, then save the schedule. The interface displays the host's system time, time-zone abbreviation and UTC offset. The weekly schedule uses the host's `/etc/localtime` time-zone rules, including daylight-saving changes. The file is mounted read-only into the web container as `/run/host-localtime`; if the host time zone is changed, recreate the web container so the mount reflects the new file. If the file is missing or cannot be read, the automatic schedule will not shut down the host. When upgrading, update `compose.yaml` as well as both images so this mount is present. A time zone saved by an earlier release remains in the schedule file for compatibility but is no longer used for scheduling. Start times skipped by the spring clock change are skipped; repeated times use the first occurrence. After waking, the host must boot normally and Docker must restart both containers. Wake-up is not guaranteed: compatible RTC support and power are required.
 
-A manual shutdown with 0 minutes does not programme a new alarm or clear a previously set RTC alarm. If setting the alarm fails, the application does not shut down. Errors are visible with `docker compose logs`. When upgrading from the first version, the helper migrates ownership of the existing data volume and preserves the schedule. The schedule is stored in the `scheduler-data` Docker volume. Ensure local access is available before changing host or BIOS settings.
+A manual shutdown with 0 minutes does not programme a new alarm or clear a previously set RTC alarm. If setting the alarm fails, the application does not shut down. The helper checks its connection before setting an alarm, but a later shutdown refusal may still leave the newly set alarm in place. The Varlink request does not ask to skip inhibitors or permit interactive authentication. Errors are visible with `docker compose logs`. When upgrading from the first version, the helper migrates ownership of the existing data volume and preserves the schedule. The schedule is stored in the `scheduler-data` Docker volume. Ensure local access is available before changing host or BIOS settings.
 
 ## Development and CI
 
@@ -42,6 +52,7 @@ docker build --target web -t host-scheduler:local .
 docker build --target helper -t host-scheduler-helper:local .
 ./scripts/scan-images.sh host-scheduler:local host-scheduler-helper:local
 docker compose config -q
+docker compose -f compose.yaml -f compose.apparmor-fallback.yaml config -q
 ```
 
 This repository uses the SHA-256 Git object format; CI sets `GIT_DEFAULT_HASH=sha256` for checkout. On pull requests, pushes to `main`, manual runs and a weekly schedule, GitHub Actions runs the `verify` job with tests, a syntax check, container builds and vulnerability scans. The scan fails on detected high or critical vulnerabilities, including unfixed findings. The scheduled run also checks the currently published images; it does not deploy updates. Dependabot is configured to propose weekly Docker base-image and GitHub Actions updates, provided repository settings permit it. The Trivy scanner image is pinned by digest in `scripts/scan-images.sh` and must also be kept current. After a successful check on `main`, the `publish` job builds and scans the actual images again before publishing: `ghcr.io/sittelle/host-scheduler` and `ghcr.io/sittelle/host-scheduler-helper`. Both receive a `latest` tag and a tag with the same commit SHA, identifying matching versions. For reproducible installations, use the same commit SHA on both images instead of `latest`. The visibility of each GHCR package can be checked and set to public in its GitHub package settings.
