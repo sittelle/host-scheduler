@@ -13,7 +13,6 @@
 <h2>Weekly schedule</h2>
 <label><input id="enabled" type="checkbox"> Enable automatic schedule</label>
 <p id="system-time" class="note" role="status">System time: loading …</p><p id="scheduler-status" class="note" role="status"></p>
-<p class="note">Drag the left and right handles to set start and end in 15-minute steps. Equal times mean the day is inactive.</p>
 <div id="days"></div><p id="schedule-note" class="note" role="status"></p>
 <div class="schedule-actions"><button class="save" id="save">Save schedule</button><button class="secondary" id="clear-schedule" type="button">Clear schedule</button></div></section>
 <section class="card"><h2>Manual Shutdown</h2><div class="manual-options"><section class="manual-option"><h3>Shut down until next scheduled start</h3><button class="danger" id="shutdown-until-next-start">Shut down</button></section><section class="manual-option"><h3>Shut down until</h3><div class="manual-fields"><label for="wake-date">Date<input id="wake-date" type="date"></label><label for="wake-time">Time<input id="wake-time" type="time" step="60"></label></div><button class="danger" id="shutdown">Shut down</button></section></div></section></div>
