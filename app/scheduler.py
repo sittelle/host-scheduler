@@ -25,7 +25,7 @@ class PowerError(ValueError):
 
 
 def validate(data):
-    if not isinstance(data, dict) or set(data) != {'enabled', 'timezone', 'days'} or type(data['enabled']) is not bool:
+    if not isinstance(data, dict) or set(data) not in ({'enabled', 'timezone', 'days'}, {'enabled', 'timezone', 'days', 'inherited'}) or type(data['enabled']) is not bool:
         raise ValueError('Invalid settings')
     if not isinstance(data['timezone'], str) or len(data['timezone']) > 100:
         raise ValueError('Invalid time zone')
@@ -35,15 +35,23 @@ def validate(data):
         raise ValueError('Unknown time zone') from None
     if not isinstance(data['days'], list) or len(data['days']) != 7:
         raise ValueError('Seven days are required')
+    if 'inherited' in data:
+        inherited = data['inherited']
+        if (not isinstance(inherited, list) or len(inherited) != 7
+                or any(type(value) is not bool for value in inherited) or inherited[0]):
+            raise ValueError('Invalid inherited days')
+        if any(inherited[i] and data['days'][i] != data['days'][i - 1] for i in range(1, 7)):
+            raise ValueError('Inherited day must match the preceding day')
     for day in data['days']:
         if day is None:
             continue
         if not isinstance(day, dict) or set(day) != {'start', 'end'}:
             raise ValueError('Invalid day')
-        for value in (day['start'], day['end']):
+        for field in ('start', 'end'):
+            value = day[field]
             if not isinstance(value, str) or len(value) != 5 or value[2] != ':' or not (value[:2] + value[3:]).isascii() or not (value[:2] + value[3:]).isdigit():
                 raise ValueError('Time must use HH:MM')
-            if int(value[:2]) > 23 or int(value[3:]) > 59:
+            if (int(value[:2]) > 23 and not (field == 'end' and value == '24:00')) or int(value[3:]) > 59:
                 raise ValueError('Invalid time')
         if day['start'] >= day['end']:
             raise ValueError('End time must be after the start time on the same day')
