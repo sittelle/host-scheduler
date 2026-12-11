@@ -57,6 +57,12 @@ class AuthenticationTests(unittest.TestCase):
         status, _, page = self.request('GET', '/', headers={'Cookie': cookie})
         self.assertEqual(status, 200)
         csrf = re.search(r"const token='([^']+)'", page).group(1)
+        self.assertIn('id="shutdown-until-next-start"', page)
+        self.assertEqual(self.request('POST', '/api/shutdown-until-next-start', '{}', {'Cookie': cookie})[0], 403)
+        with patch.object(web, 'communicate', return_value={'ok': True}) as communicate:
+            code, _, _ = self.request('POST', '/api/shutdown-until-next-start', '{}', {'Cookie': cookie, 'X-CSRF-Token': csrf})
+            self.assertEqual(code, 200)
+            communicate.assert_called_once_with({'action': 'shutdown_until_next_start'})
         with patch.object(web.scheduler, 'system_time', return_value={'system_time': 'Host time'}):
             code, _, body = self.request('GET', '/api/system-time', headers={'Cookie': cookie})
         self.assertEqual(code, 200)

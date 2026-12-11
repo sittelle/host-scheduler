@@ -137,18 +137,51 @@ def request(req):
                 raise ValueError('Wake-up time must be between 0 and 10080 minutes')
             poweroff(int(time.time()) + minutes * 60 if minutes else None)
             return {'ok': True}
+        if action == 'shutdown_until_next_start' and set(req) == {'action'}:
+            data = load()
+            if not data['enabled']:
+                raise ValueError('Enable and save the weekly schedule first')
+            _, wake = plan(data, dt.datetime.now(dt.timezone.utc), host_timezone())
+            if wake is None:
+                raise ValueError('No upcoming scheduled start is available')
+            poweroff(wake)
+            return {'ok': True}
     raise ValueError('Unknown action')
 
 
+class ScheduleMonitor:
+    """Only shut down after observing an active window in this process."""
+
+    def __init__(self):
+        self.settings = None
+        self.armed = False
+
+    def check(self, data, now, zone):
+        # A changed schedule starts a fresh observation, avoiding an unexpected
+        # shutdown when a user edits or enables it outside an active window.
+        if data != self.settings:
+            self.settings = json.loads(json.dumps(data))
+            self.armed = False
+        if not data['enabled']:
+            return
+        running, wake = plan(data, now, zone)
+        if running:
+            self.armed = True
+        elif self.armed and wake:
+            poweroff(wake)
+
+
 def scheduler():
+    monitor = ScheduleMonitor()
     while True:
         try:
             with lock:
                 data = load()
                 if data['enabled']:
-                    running, wake = plan(data, dt.datetime.now(dt.timezone.utc), host_timezone())
-                    if not running and wake:
-                        poweroff(wake)
+                    monitor.check(data, dt.datetime.now(dt.timezone.utc), host_timezone())
+                else:
+                    monitor.check(data, dt.datetime.now(dt.timezone.utc), None)
         except (ValueError, OSError) as exc:
             print('Scheduler:', exc, flush=True)
-        time.sleep(60)
+        # Check more than once per minute so even a one-minute window can arm.
+        time.sleep(15)

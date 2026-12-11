@@ -145,6 +145,10 @@ class Handler(BaseHTTPRequestHandler):
                 payload = {'action': 'save', 'schedule': data}
             elif path == '/api/shutdown':
                 payload = {'action': 'shutdown', 'minutes': data['minutes']}
+            elif path == '/api/shutdown-until-next-start':
+                if data != {}:
+                    raise ValueError('Invalid request')
+                payload = {'action': 'shutdown_until_next_start'}
             else:
                 return self.respond(404, b'Not found')
             result = communicate(payload)

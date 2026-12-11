@@ -62,6 +62,74 @@ class SchedulerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 s.request({'action': 'shutdown', 'minutes': value})
 
+    def test_temporary_shutdown_uses_next_saved_start(self):
+        now = dt.datetime(2026, 12, 7, 12, tzinfo=dt.timezone.utc)
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now
+        with patch.object(s, 'load', return_value=schedule()), \
+             patch.object(s, 'host_timezone', return_value=ZoneInfo('Europe/Berlin')), \
+             patch.object(s.dt, 'datetime', Clock), patch.object(s, 'poweroff') as poweroff:
+            self.assertEqual(s.request({'action': 'shutdown_until_next_start'}), {'ok': True})
+            poweroff.assert_called_once_with(int(dt.datetime(2026, 12, 8, 5, tzinfo=dt.timezone.utc).timestamp()))
+
+    def test_temporary_shutdown_requires_enabled_schedule_and_wake(self):
+        data = schedule()
+        data['enabled'] = False
+        with patch.object(s, 'load', return_value=data), patch.object(s, 'poweroff') as poweroff:
+            with self.assertRaisesRegex(ValueError, 'Enable'):
+                s.request({'action': 'shutdown_until_next_start'})
+            poweroff.assert_not_called()
+        data['enabled'] = True
+        with patch.object(s, 'load', return_value=data), patch.object(s, 'host_timezone', return_value=ZoneInfo('UTC')), \
+             patch.object(s, 'plan', return_value=(False, None)), patch.object(s, 'poweroff') as poweroff:
+            with self.assertRaisesRegex(ValueError, 'No upcoming'):
+                s.request({'action': 'shutdown_until_next_start'})
+            poweroff.assert_not_called()
+
+    def test_manual_start_outside_waits_for_observed_window_to_end(self):
+        monitor = s.ScheduleMonitor()
+        data = schedule()
+        zone = ZoneInfo('Europe/Berlin')
+        def moment(hour):
+            return dt.datetime(2026, 12, 7, hour, tzinfo=zone)
+        with patch.object(s, 'poweroff') as poweroff:
+            monitor.check(data, moment(2), zone)
+            monitor.check(data, moment(5), zone)
+            poweroff.assert_not_called()
+            monitor.check(data, moment(6), zone)
+            monitor.check(data, moment(22), zone)
+            poweroff.assert_not_called()
+            monitor.check(data, moment(23), zone)
+            poweroff.assert_called_once_with(int(dt.datetime(2026, 12, 8, 6, tzinfo=zone).timestamp()))
+
+    def test_restart_or_schedule_change_outside_does_not_shutdown(self):
+        data = schedule()
+        zone = ZoneInfo('Europe/Berlin')
+        inside = dt.datetime(2026, 12, 7, 12, tzinfo=zone)
+        outside = dt.datetime(2026, 12, 7, 23, tzinfo=zone)
+        with patch.object(s, 'poweroff') as poweroff:
+            s.ScheduleMonitor().check(data, outside, zone)
+            monitor = s.ScheduleMonitor()
+            monitor.check(data, inside, zone)
+            changed = schedule()
+            changed['days'][1]['end'] = '21:00'
+            monitor.check(changed, outside, zone)
+            poweroff.assert_not_called()
+
+    def test_start_inside_window_and_failed_shutdown_retries(self):
+        monitor = s.ScheduleMonitor()
+        zone = ZoneInfo('Europe/Berlin')
+        inside = dt.datetime(2026, 12, 7, 12, tzinfo=zone)
+        outside = dt.datetime(2026, 12, 7, 23, tzinfo=zone)
+        with patch.object(s, 'poweroff', side_effect=[ValueError('failed'), None]) as poweroff:
+            monitor.check(schedule(), inside, zone)
+            with self.assertRaises(ValueError):
+                monitor.check(schedule(), outside, zone)
+            monitor.check(schedule(), outside, zone)
+            self.assertEqual(poweroff.call_count, 2)
+
 
 if __name__ == '__main__':
     unittest.main()

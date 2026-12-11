@@ -30,7 +30,7 @@ test('bulk times affect only selected days and are saved explicitly', async () =
   const html = fs.readFileSync('app/index.html', 'utf8');
   assert.doesNotMatch(html, /id="timezone"|Server management|Outside active hours/);
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  vm.runInNewContext(script, {document, fetch, location: {}, confirm: () => false, setInterval: () => 0});
+  vm.runInNewContext(script, {document, fetch, location: {}, confirm: () => true, setInterval: () => 0});
   await new Promise(resolve => setImmediate(resolve));
   assert.match(element('#system-time').textContent, /GMT \(UTC\+0000\)/);
   const inputs = i => days.children[i].querySelectorAll('input');
@@ -53,4 +53,8 @@ test('bulk times affect only selected days and are saved explicitly', async () =
   assert.deepEqual(payload.days[0], {start: '07:15', end: '21:30'});
   assert.equal(payload.days[1], null);
   assert.deepEqual(payload.days[2], {start: '07:15', end: '21:30'});
+  await element('#shutdown-until-next-start').onclick();
+  const shutdown = requests.find(r => r.path === '/api/shutdown-until-next-start');
+  assert.equal(shutdown.options.method, 'POST');
+  assert.deepEqual(JSON.parse(shutdown.options.body), {});
 });
