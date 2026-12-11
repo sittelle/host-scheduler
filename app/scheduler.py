@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Weekly power scheduling and narrowly defined power operations."""
 import datetime as dt
+import errno
 import json
 import os
 import socket
@@ -12,6 +13,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 STATE = os.environ.get('SCHEDULER_STATE', '/data/schedule.json')
 DEFAULT = {'enabled': False, 'timezone': 'Europe/Berlin', 'days': [None] * 7}
 lock = threading.RLock()
+MAX_SHUTDOWN_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 60
+TRANSIENT_ERRNOS = {errno.EAGAIN, errno.ECONNREFUSED, errno.ECONNRESET, errno.ETIMEDOUT, errno.ENOENT}
+
+
+class PowerError(ValueError):
+    def __init__(self, message, retryable=False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def validate(data):
@@ -111,7 +121,7 @@ def helper_request(payload):
             data += chunk
         response = json.loads(data)
         if response.get('error'):
-            raise ValueError(response['error'])
+            raise PowerError(response['error'], response.get('retryable') is True)
         return response
 
 
@@ -128,6 +138,8 @@ def request(req):
     with lock:
         if action == 'get' and set(req) == {'action'}:
             return {'schedule': load()}
+        if action == 'status' and set(req) == {'action'}:
+            return monitor.status()
         if action == 'save' and set(req) == {'action', 'schedule'}:
             save(req['schedule'])
             return {'ok': True}
@@ -155,6 +167,13 @@ class ScheduleMonitor:
     def __init__(self):
         self.settings = None
         self.armed = False
+        self.blocked = False
+        self.failures = 0
+        self.retry_at = 0
+        self.message = ''
+
+    def status(self):
+        return {'message': self.message}
 
     def check(self, data, now, zone):
         # A changed schedule starts a fresh observation, avoiding an unexpected
@@ -162,17 +181,44 @@ class ScheduleMonitor:
         if data != self.settings:
             self.settings = json.loads(json.dumps(data))
             self.armed = False
+            self.blocked = False
+            self.failures = 0
+            self.retry_at = 0
+            self.message = ''
         if not data['enabled']:
             return
         running, wake = plan(data, now, zone)
         if running:
             self.armed = True
-        elif self.armed and wake:
-            poweroff(wake)
+            if not self.blocked:
+                self.failures = 0
+                self.retry_at = 0
+                self.message = ''
+        elif self.armed and wake and not self.blocked and time.monotonic() >= self.retry_at:
+            try:
+                poweroff(wake)
+            except (ValueError, OSError) as exc:
+                transient = (isinstance(exc, PowerError) and exc.retryable) or (
+                    isinstance(exc, OSError) and (isinstance(exc, TimeoutError) or exc.errno in TRANSIENT_ERRNOS)
+                )
+                self.failures += 1
+                self.blocked = not transient or self.failures >= MAX_SHUTDOWN_ATTEMPTS
+                if self.blocked:
+                    self.message = 'Automatic shutdown paused after an error. Check helper logs and restart the app or change the schedule.'
+                else:
+                    self.retry_at = time.monotonic() + RETRY_DELAY_SECONDS
+                    self.message = 'Automatic shutdown failed temporarily; a retry is scheduled. Check helper logs.'
+                print('Scheduler:', exc, self.message, flush=True)
+            else:
+                self.armed = False
+                self.failures = 0
+                self.message = ''
+
+
+monitor = ScheduleMonitor()
 
 
 def scheduler():
-    monitor = ScheduleMonitor()
     while True:
         try:
             with lock:

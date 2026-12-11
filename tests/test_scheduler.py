@@ -118,17 +118,54 @@ class SchedulerTests(unittest.TestCase):
             monitor.check(changed, outside, zone)
             poweroff.assert_not_called()
 
-    def test_start_inside_window_and_failed_shutdown_retries(self):
+    def test_transient_shutdown_failure_retries_with_delay_and_limit(self):
         monitor = s.ScheduleMonitor()
         zone = ZoneInfo('Europe/Berlin')
         inside = dt.datetime(2026, 12, 7, 12, tzinfo=zone)
         outside = dt.datetime(2026, 12, 7, 23, tzinfo=zone)
-        with patch.object(s, 'poweroff', side_effect=[ValueError('failed'), None]) as poweroff:
+        with patch.object(s, 'poweroff', side_effect=s.PowerError('timeout', retryable=True)) as poweroff, \
+             patch.object(s.time, 'monotonic', return_value=100) as clock:
             monitor.check(schedule(), inside, zone)
-            with self.assertRaises(ValueError):
-                monitor.check(schedule(), outside, zone)
             monitor.check(schedule(), outside, zone)
-            self.assertEqual(poweroff.call_count, 2)
+            self.assertIn('retry', monitor.status()['message'])
+            monitor.check(schedule(), outside, zone)
+            self.assertEqual(poweroff.call_count, 1)
+            clock.return_value = 160
+            monitor.check(schedule(), outside, zone)
+            clock.return_value = 220
+            monitor.check(schedule(), outside, zone)
+            self.assertEqual(poweroff.call_count, 3)
+            self.assertIn('paused', monitor.status()['message'])
+            clock.return_value = 1000
+            monitor.check(schedule(), outside, zone)
+            self.assertEqual(poweroff.call_count, 3)
+
+    def test_permanent_failure_stays_paused_across_windows(self):
+        monitor = s.ScheduleMonitor()
+        zone = ZoneInfo('Europe/Berlin')
+        inside = dt.datetime(2026, 12, 7, 12, tzinfo=zone)
+        outside = dt.datetime(2026, 12, 7, 23, tzinfo=zone)
+        with patch.object(s, 'poweroff', side_effect=s.PowerError('denied')) as poweroff:
+            monitor.check(schedule(), inside, zone)
+            monitor.check(schedule(), outside, zone)
+            self.assertIn('paused', monitor.status()['message'])
+            monitor.check(schedule(), outside, zone)
+            monitor.check(schedule(), dt.datetime(2026, 12, 8, 12, tzinfo=zone), zone)
+            monitor.check(schedule(), dt.datetime(2026, 12, 8, 22, tzinfo=zone), zone)
+            self.assertEqual(poweroff.call_count, 1)
+            changed = schedule()
+            changed['days'][1]['end'] = '21:00'
+            monitor.check(changed, outside, zone)
+            self.assertEqual(monitor.status()['message'], '')
+
+    def test_successful_request_is_not_repeated(self):
+        monitor = s.ScheduleMonitor()
+        zone = ZoneInfo('Europe/Berlin')
+        with patch.object(s, 'poweroff') as poweroff:
+            monitor.check(schedule(), dt.datetime(2026, 12, 7, 12, tzinfo=zone), zone)
+            monitor.check(schedule(), dt.datetime(2026, 12, 7, 23, tzinfo=zone), zone)
+            monitor.check(schedule(), dt.datetime(2026, 12, 7, 23, 1, tzinfo=zone), zone)
+            poweroff.assert_called_once()
 
 
 if __name__ == '__main__':

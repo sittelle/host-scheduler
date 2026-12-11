@@ -25,7 +25,8 @@ test('bulk times affect only selected days and are saved explicitly', async () =
     requests.push({path, options});
     return {ok: true, json: async () => path === '/api/schedule' && !options
       ? {schedule: {enabled: false, timezone: 'Europe/Berlin', days: Array(7).fill(null)}}
-      : path === '/api/system-time' ? {system_time: '10 Dec 2026, 12:00:00 GMT (UTC+0000)'} : {ok: true}};
+      : path === '/api/system-time' ? {system_time: '10 Dec 2026, 12:00:00 GMT (UTC+0000)'}
+      : path === '/api/scheduler-status' ? {message: 'Automatic shutdown paused'} : {ok: true}};
   };
   const html = fs.readFileSync('app/index.html', 'utf8');
   assert.doesNotMatch(html, /id="timezone"|Server management|Outside active hours/);
@@ -33,6 +34,7 @@ test('bulk times affect only selected days and are saved explicitly', async () =
   vm.runInNewContext(script, {document, fetch, location: {}, confirm: () => true, setInterval: () => 0});
   await new Promise(resolve => setImmediate(resolve));
   assert.match(element('#system-time').textContent, /GMT \(UTC\+0000\)/);
+  assert.equal(element('#scheduler-status').textContent, 'Automatic shutdown paused');
   const inputs = i => days.children[i].querySelectorAll('input');
   element('#apply-times').onclick();
   assert.match(element('#bulk-status').textContent, /Select at least one day/);

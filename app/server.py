@@ -107,6 +107,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/schedule':
             result = communicate({'action': 'get'})
             return self.respond(400 if 'error' in result else 200, json.dumps(result).encode())
+        if path == '/api/scheduler-status':
+            result = communicate({'action': 'status'})
+            return self.respond(400 if 'error' in result else 200, json.dumps(result).encode())
         self.respond(404, b'Not found')
 
     def do_POST(self):
