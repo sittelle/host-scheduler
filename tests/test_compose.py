@@ -1,15 +1,13 @@
 import json
 import os
 import subprocess
-import tempfile
-from pathlib import Path
 import unittest
 
 
 def config(*files):
     env = os.environ.copy()
     env['SCHEDULER_PASSWORD'] = 'test'
-    command = ['docker', 'compose', '--project-name', 'host-scheduler-test']
+    command = ['docker', 'compose']
     for file in files:
         command.extend(['-f', file])
     return json.loads(subprocess.check_output(command + ['config', '--format', 'json'], env=env))
@@ -18,16 +16,7 @@ def config(*files):
 class ComposeSecurityTests(unittest.TestCase):
     def test_default_and_explicit_fallback_are_scoped_to_helper(self):
         default = config('compose.yaml')['services']
-        contents = Path('compose.yaml').read_text()
-        default_source = '        source: /run/systemd/io.systemd.Login  # Default: systemd 261+'
-        self.assertEqual(contents.count(default_source), 1)
-        self.assertEqual(contents.count('# Fallback: '), 5)
-        contents = contents.replace(default_source, '        # ' + default_source.strip())
-        contents = contents.replace('# Fallback: ', '')
-        with tempfile.TemporaryDirectory() as directory:
-            fallback_file = Path(directory) / 'compose.yaml'
-            fallback_file.write_text(contents)
-            fallback = config(str(fallback_file))['services']
+        fallback = config('compose.yaml', 'compose.apparmor-fallback.yaml')['services']
         helper = default['power-helper']
         host_mount = next(v for v in helper['volumes'] if v['target'] == '/run/host-control')
         self.assertEqual(host_mount['source'], '/run/systemd/io.systemd.Login')

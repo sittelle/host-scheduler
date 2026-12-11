@@ -27,17 +27,11 @@ services:
     network_mode: none
     devices:
       - /dev/rtc0:/dev/rtc0
-    # For systemd 259, uncomment all lines marked "Fallback" and comment out
-    # the default Varlink source below. This disables AppArmor for this helper.
-    # Fallback: environment:
-    # Fallback:   SCHEDULER_SHUTDOWN_BACKEND: dbus
-    # Fallback:   DBUS_SYSTEM_BUS_ADDRESS: unix:path=/run/host-control
     volumes:
       - helper-socket:/run/power-helper
       - scheduler-data:/data
       - type: bind
-        source: /run/systemd/io.systemd.Login  # Default: systemd 261+
-        # Fallback: source: /run/dbus/system_bus_socket
+        source: /run/systemd/io.systemd.Login
         target: /run/host-control
         read_only: true
         bind:
@@ -50,7 +44,6 @@ services:
       - CHOWN
     security_opt:
       - no-new-privileges:true
-      # Fallback: - apparmor=unconfined
     pids_limit: 32
     mem_limit: 64m
 
