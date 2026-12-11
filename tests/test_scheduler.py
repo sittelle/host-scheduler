@@ -43,13 +43,36 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(wake, int(dt.datetime(2026, 4, 5, 0, 30, tzinfo=dt.timezone.utc).timestamp()))
 
     def test_invalid_schedules(self):
-        for start, end in [('23:00', '06:00'), ('24:00', '23:00'), ('aa:bb', '23:00')]:
+        for start, end in [('23:00', '06:00'), ('24:00', '23:00'), ('aa:bb', '23:00'), ('23:00', '24:15')]:
             data = schedule()
             data['days'][0] = {'start': start, 'end': end}
             with self.assertRaises(ValueError):
                 s.validate(data)
         with self.assertRaises(ValueError):
             s.validate({'enabled': True, 'timezone': 'Europe/Berlin', 'days': [None] * 7})
+
+    def test_end_at_midnight(self):
+        data = schedule()
+        data['days'][0] = {'start': '06:00', 'end': '24:00'}
+        s.validate(data)
+        zone = ZoneInfo('Europe/Berlin')
+        self.assertTrue(s.plan(data, dt.datetime(2026, 12, 7, 23, 59, tzinfo=zone), zone)[0])
+        self.assertFalse(s.plan(data, dt.datetime(2026, 12, 8, 0, 0, tzinfo=zone), zone)[0])
+
+    def test_inheritance_metadata_validated_and_persisted(self):
+        data = schedule()
+        data['days'][1] = dict(data['days'][0])
+        data['inherited'] = [False, True, False, True, True, True, True]
+        with tempfile.TemporaryDirectory() as directory, patch.object(s, 'STATE', os.path.join(directory, 'schedule.json')):
+            s.save(data)
+            self.assertEqual(s.load(), data)
+        for value in ([True] * 7, [False] * 6, [False, 'yes'] + [False] * 5):
+            invalid = dict(data, inherited=value)
+            with self.assertRaises(ValueError):
+                s.validate(invalid)
+        invalid = dict(data, days=schedule()['days'])
+        with self.assertRaises(ValueError):
+            s.validate(invalid)
 
     def test_persistence(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(s, 'STATE', os.path.join(directory, 'schedule.json')):
