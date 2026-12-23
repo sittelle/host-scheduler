@@ -1,6 +1,6 @@
 FROM python:3.15-alpine3.23@sha256:32f06114a111c2467804d06194c5584f16804a78cfaf427fb1fcbb0b3391d0f1 AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN apk upgrade --no-cache && python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.13/ensurepip/_bundled
+RUN apk upgrade --no-cache && python -m pip uninstall -y pip && rm -rf "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')/ensurepip/_bundled"
 FROM base AS helper
 RUN apk add --no-cache util-linux-misc dbus
 COPY helper/power_helper.py /app/power_helper.py
